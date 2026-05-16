@@ -3,17 +3,9 @@ import torch
 from megatron.core import parallel_state as mpu
 
 
-DEBUG_MODE = False
-# if True, will compare the updated parameters from megatron with huggingface checkpoint
-# only for debugging purpose before first rollout, best to set it to False during actual training
-# currently, only support Qwen3-VL-4B and Qwen3-VL-8B
-
-
-def compare_with_hf(args, mcore_name_param):
-
-    import os
-    import pandas as pd
-    from safetensors import safe_open
+def convert_qwen3vl_to_hf(args, name, param):
+    if name.startswith("module.module.language_model."):
+        name = "module.module." + name[len("module.module.language_model.") :]
 
     if args.num_layers == 36 and args.hidden_size == 2560:
         # 4B
@@ -22,7 +14,9 @@ def compare_with_hf(args, mcore_name_param):
         # 8B
         hf_dir = "/mnt/shared-storage-user/ailab-sys/shipengcheng/CKPT/Qwen/Qwen3-VL-8B-Instruct/"
 
-    weight_mapping = pd.read_json(os.path.join(hf_dir, "model.safetensors.index.json"))["weight_map"]
+    if name.startswith("module.module.vision_model."):
+        hf_name = "model.visual." + name[len("module.module.vision_model.") :]
+        return [(hf_name, param)]
 
     for key, megatron_param in mcore_name_param:
 
@@ -70,117 +64,68 @@ def convert_qwen3vl_to_hf(args, name, param):
     except (ZeroDivisionError, TypeError):
         head_dim = args.hidden_size // args.num_attention_heads
     value_num_per_group = args.num_attention_heads // args.num_query_groups
-    language_num_layers = args.num_layers
-    
-    pp_size = args.pipeline_model_parallel_size
-    pp_rank = mpu.get_pipeline_model_parallel_rank()
-    if language_num_layers % pp_size != 0:
-        raise ValueError(
-            f"Language model layers ({language_num_layers}) must be divisible by "
-            f"pipeline parallel size ({pp_size}) for distributed training."
-        )
 
-    num_layers_per_rank = language_num_layers // pp_size
-    offsets = pp_rank * num_layers_per_rank
+    decoder_layers_pattern = r"module\.module\.decoder\.layers\.(\d+)\.(.+)"
+    match = re.match(decoder_layers_pattern, name)
+    if match:
+        layer_idx, rest = match.groups()
+        # Everything goes under model.language_model.layers.{i}.*
+        base = f"model.language_model.layers.{layer_idx}"
 
+        if rest == "self_attention.linear_proj.weight":
+            return [(f"{base}.self_attn.o_proj.weight", param)]
 
+        elif rest == "self_attention.linear_qkv.weight":
+            # Keep your original split logic -> q_proj/k_proj/v_proj
+            param = param.view(args.num_query_groups, -1, head_dim, args.hidden_size)
+            q_param, k_param, v_param = torch.split(param, split_size_or_sections=[value_num_per_group, 1, 1], dim=1)
+            q_param = q_param.reshape(-1, args.hidden_size)
+            k_param = k_param.reshape(-1, args.hidden_size)
+            v_param = v_param.reshape(-1, args.hidden_size)
+            return [
+                (f"{base}.self_attn.q_proj.weight", q_param),
+                (f"{base}.self_attn.k_proj.weight", k_param),
+                (f"{base}.self_attn.v_proj.weight", v_param),
+            ]
 
-    # ----------------------------
-    # 2. LM Embeddings & output
-    # ----------------------------
-    if name == "module.module.language_model.embedding.word_embeddings.weight":
-        hf_name_param = [("model.language_model.embed_tokens.weight", param)]
-    elif name == "module.module.language_model.decoder.final_layernorm.weight":
-        hf_name_param = [("model.language_model.norm.weight", param)]
-    elif name == "module.module.language_model.output_layer.weight":
-        if not args.untie_embeddings_and_output_weights:
-            return [("model.language_model.embed_tokens.weight", param)]
-        else:
-            return [("lm_head.weight", param)]
+        elif rest == "self_attention.linear_qkv.bias":
+            # Keep your original split logic -> q_proj/k_proj/v_proj bias
+            param = param.view(args.num_query_groups, -1)
+            q_bias, k_bias, v_bias = torch.split(
+                param,
+                split_size_or_sections=[value_num_per_group * head_dim, head_dim, head_dim],
+                dim=1,
+            )
+            q_bias = q_bias.contiguous().flatten()
+            k_bias = k_bias.contiguous().flatten()
+            v_bias = v_bias.contiguous().flatten()
+            return [
+                (f"{base}.self_attn.q_proj.bias", q_bias),
+                (f"{base}.self_attn.k_proj.bias", k_bias),
+                (f"{base}.self_attn.v_proj.bias", v_bias),
+            ]
 
-    else:
+        elif rest == "mlp.linear_fc1.weight":
+            # Keep your original split logic -> gate_proj/up_proj
+            gate_weight, up_weight = param.chunk(2, dim=0)
+            return [
+                (f"{base}.mlp.gate_proj.weight", gate_weight),
+                (f"{base}.mlp.up_proj.weight", up_weight),
+            ]
 
-        decoder_layers_pattern = r"module\.module\.language_model.decoder\.layers\.(\d+)\.(.+)"
-        vision_pattern = r"module\.module\.vision_model\.(.+)"
+        elif rest == "mlp.linear_fc2.weight":
+            return [(f"{base}.mlp.down_proj.weight", param)]
 
-        match = re.match(decoder_layers_pattern, name)
-        if match:
-            # ----------------------------
-            # 3. Attention and MLP layers in language model
-            # ----------------------------
+        elif rest == "self_attention.linear_qkv.layer_norm_weight":
+            return [(f"{base}.input_layernorm.weight", param)]
 
-            layer_idx, rest = match.groups()
-            layer_idx = str(int(layer_idx) + offsets)
-            # Self-attention projection
-            if rest == "self_attention.linear_proj.weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.self_attn.o_proj.weight", param)]
-            elif rest == "self_attention.linear_qkv.weight":
-                param = param.view(args.num_query_groups, -1, head_dim, args.hidden_size)
-                q_param, k_param, v_param = torch.split(
-                    param, split_size_or_sections=[value_num_per_group, 1, 1], dim=1
-                )
-                q_param = q_param.reshape(-1, args.hidden_size)
-                k_param = k_param.reshape(-1, args.hidden_size)
-                v_param = v_param.reshape(-1, args.hidden_size)
-                hf_name_param = [
-                    (f"model.language_model.layers.{layer_idx}.self_attn.q_proj.weight", q_param),
-                    (f"model.language_model.layers.{layer_idx}.self_attn.k_proj.weight", k_param),
-                    (f"model.language_model.layers.{layer_idx}.self_attn.v_proj.weight", v_param),
-                ]
+        elif rest == "mlp.linear_fc1.layer_norm_weight":
+            return [(f"{base}.post_attention_layernorm.weight", param)]
 
-            # MLP layers
-            elif rest == "mlp.linear_fc1.weight":
-                gate_weight, up_weight = param.chunk(2, dim=0)
+        # qk norm
+        elif rest == "self_attention.q_layernorm.weight":
+            return [(f"{base}.self_attn.q_norm.weight", param)]
+        elif rest == "self_attention.k_layernorm.weight":
+            return [(f"{base}.self_attn.k_norm.weight", param)]
 
-                hf_name_param = [
-                    (f"model.language_model.layers.{layer_idx}.mlp.gate_proj.weight", gate_weight),
-                    (f"model.language_model.layers.{layer_idx}.mlp.up_proj.weight", up_weight),
-                ]
-
-            elif rest == "mlp.linear_fc2.weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.mlp.down_proj.weight", param)]
-
-            # LayerNorms
-            elif rest == "self_attention.linear_qkv.layer_norm_weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.input_layernorm.weight", param)]
-            elif rest == "mlp.linear_fc1.layer_norm_weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.post_attention_layernorm.weight", param)]
-            elif rest == "self_attention.q_layernorm.weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.self_attn.q_norm.weight", param)]
-            elif rest == "self_attention.k_layernorm.weight":
-                hf_name_param = [(f"model.language_model.layers.{layer_idx}.self_attn.k_norm.weight", param)]
-
-        else:
-            match_v = re.match(vision_pattern, name)
-            if match_v:
-                # ----------------------------
-                # 4. Vision model parameters
-                # ----------------------------
-                deepstack_merger_pattern = r"deepstack_merger_list\.(\d+)\.(.+)"
-                decoder_layer_pattern = r"blocks\.(\d+)\.(.+)"
-
-                rest = match_v.groups()[0]
-
-                match_layer = re.match(deepstack_merger_pattern, rest)
-                if match_layer:
-                    layer_idx, layer_rest = match_layer.groups()
-                    layer_idx = str(int(layer_idx) + offsets)
-                    hf_name_param = [(f"model.visual.deepstack_merger_list.{layer_idx}.{layer_rest}", param)]
-
-                # Decoder layers
-                else:
-                    match_layer = re.match(decoder_layer_pattern, rest)
-                    if match_layer:
-                        layer_idx, layer_rest = match_layer.groups()
-                        layer_idx = str(int(layer_idx) + offsets)
-                        hf_name_param = [(f"model.visual.blocks.{layer_idx}.{layer_rest}", param)]
-                    else:
-                        hf_name_param = [(f"model.visual.{rest}", param)]
-
-    if hf_name_param is None:
-        raise ValueError(f"Unknown parameter name: {name}")
-    else:
-        if DEBUG_MODE:
-            compare_with_hf(args, hf_name_param)
-
-        return hf_name_param
+    raise ValueError(f"Unknown parameter name: {name}")
