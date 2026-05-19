@@ -25,6 +25,12 @@ export HCCL_NPU_SOCKET_PORT_RANGE=61000-61050
 export HYDRA_FULL_ERROR=1
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 
+# Slime enabled by default
+export SLIME_ENABLE_PROFILING=False
+
+# make sure "logs" exits
+export LOG_FILE=./logs/train_log_$(date +%Y-%m-%d_%H-%M-%S)_qwen3_8b.log
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
 source "${SCRIPT_DIR}/models/qwen3-8B.sh"
 
@@ -146,7 +152,7 @@ RUNTIME_ENV_JSON="{
     \"ASCEND_HOME_PATH\": \"/path/to/ascend-toolkit/latest/\",
     \"set_env_path\": \"/path/to/nnal/atb/set_env.sh\",
     \"HYDRA_FULL_ERROR\": \"1\",
-    \"RAY_DEBUG_POST_MORTEM\": \"1\"
+    \"RAY_DEBUG_POST_MORTEM\": \"0\"
   }
 }"
 
@@ -165,4 +171,5 @@ ray job submit --address="http://127.0.0.1:8265" \
    ${PERF_ARGS[@]} \
    ${EVAL_ARGS[@]} \
    ${SGLANG_ARGS[@]} \
-   ${MISC_ARGS[@]}
+   ${MISC_ARGS[@]} \
+   2>&1 | tee "${LOG_FILE}"

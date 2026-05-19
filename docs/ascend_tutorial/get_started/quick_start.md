@@ -29,9 +29,10 @@
 | MindSpeed | fc63de5c | fc63de5c |
 | triton-ascend | 3.2.0 | 3.2.0 |
 | mbridge | 89eb1088 | 89eb1088 |
-| SGLang | v0.5.8 (sglang-slime branch) | v0.5.8 (sglang-slime branch) |
-| sgl-kernel-npu | 2026.03.01.post1 | 2026.02.01 |
+| SGLang | v0.5.10 | v0.5.10 |
+| sgl-kernel-npu | 2026.04.15.rc3 | 2026.04.15.rc3 |
 | nvidia-modelopt | >=0.37.0 | >=0.37.0 |
+| Slime | v0.2.4 | v0.2.4 |
 
 ## 使用指南
 
@@ -97,8 +98,7 @@ export NPU_DEVICE=A3
 source ${CANN_INSTALL_PATH}/ascend-toolkit/set_env.sh
 source ${CANN_INSTALL_PATH}/nnal/atb/set_env.sh
 # 运行安装脚本
-cd slime-ascend
-bash scripts/ascend_script/quick_install.sh
+bash slime-ascend/scripts/ascend_script/quick_install.sh
 ```
 
 **安装脚本会自动完成以下工作**：
@@ -111,7 +111,6 @@ bash scripts/ascend_script/quick_install.sh
 6. 安装 MindSpeed
 7. 安装 slime-ascend
 8. 应用所有 NPU 相关补丁
-9. 安装 custom ops
 
 > 注意：请确保使用提供的 quick_install.sh 或从指定的分支源码安装。
 
