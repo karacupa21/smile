@@ -26,7 +26,7 @@ esac
 echo "调度：即将启动容器 [ ${CONTAINER_NAME} ] (镜像: ${DOCKER_IMAGE})"
 
 # 2. 启动容器并在容器内执行测试脚本
-docker run --rm -it \
+docker run --rm \
     --name "${CONTAINER_NAME}" \
     --device=/dev/davinci_manager \
     --device=/dev/devmm_svm \
@@ -41,7 +41,6 @@ docker run --rm -it \
     --device=/dev/davinci7 \
     -e ASCEND_RT_VISIBLE_DEVICES="0,1,2,3,4,5,6,7" \
     -e ASCEND_VISIBLE_DEVICES="0,1,2,3,4,5,6,7" \
-    -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
     -v /usr/local/Ascend/driver:/usr/local/Ascend/driver \
     -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware \
     -v /usr/local/sbin/:/usr/local/sbin/ \
