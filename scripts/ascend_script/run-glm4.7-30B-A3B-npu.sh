@@ -28,6 +28,12 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
 export HCCL_HOST_SOCKET_PORT_RANGE=60000-60050
 export HCCL_NPU_SOCKET_PORT_RANGE=61000-61050
 
+# Slime enabled by default
+export SLIME_ENABLE_PROFILING=False
+
+# make sure "logs" exits
+export LOG_FILE=./logs/train_log_$(date +%Y-%m-%d_%H-%M-%S)_glm_47.log
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." &>/dev/null && pwd)"
 source "${SCRIPT_DIR}/models/glm4.7-30B-A3B.sh"
 
@@ -163,4 +169,5 @@ ray job submit --address="http://127.0.0.1:8265" \
    ${MISC_ARGS[@]} \
    ${SPEC_ARGS[@]} \
    ${CKPT_ARGS[@]} \
-   ${EVAL_ARGS[@]}
+   ${EVAL_ARGS[@]} \
+   2>&1 | tee "${LOG_FILE}"
