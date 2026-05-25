@@ -17,26 +17,23 @@ pip install -e python[all_npu]
 cd ..
 
 echo "2. install torch & torch_npu & other basic packages"
-pip install torch==2.8.0 torch_npu==2.8.0.post2 torchvision==0.23.0 pybind11==3.0.3
+pip install torch==2.8.0 torch_npu==2.8.0.post2 torchvision==0.23.0
 
-echo "3. install sgl-kernel-npu form source, detailed readme in https://github.com/sgl-project/sgl-kernel-npu/blob/main/python/deep_ep/README.md"
-git clone https://github.com/sgl-project/sgl-kernel-npu.git
-cd sgl-kernel-npu
-git checkout 2026.04.15.rc3
-git am --whitespace=fix ../slime-ascend/docker/npu_patch/v0.2.4/sgl-kernel-npu/*
+echo "3.install sgl-kernel-npu from release whl"
 if [ "$NPU_DEVICE" = "A3" ]; then
-    bash build.sh
+    wget --no-check-certificate https://github.com/sgl-project/sgl-kernel-npu/releases/download/2026.04.15.rc3/sgl-kernel-npu-2026.04.15.rc3-torch2.8.0-py311-cann8.5.0-a3-aarch64.zip
 fi
 if [ "$NPU_DEVICE" = "A2" ]; then
-    bash build.sh -a deepep2
+    wget --no-check-certificate https://github.com/sgl-project/sgl-kernel-npu/releases/download/2026.04.15.rc3/sgl-kernel-npu-2026.04.15.rc3-torch2.8.0-py311-cann8.5.0-910b-aarch64.zip
 fi
-pip install output/torch_memory_saver*.whl
-pip install output/sgl_kernel_npu*.whl
-pip install output/deep_ep*.whl
+unzip sgl-kernel-npu*.zip
+pip install torch_memory_saver*.whl
+pip install sgl_kernel_npu*.whl
+pip install deep_ep*.whl
 # For using deep_ep: Link to the deep_ep_cpp.*.so file
 cd "$(pip show deep-ep | grep -E '^Location:' | awk '{print $2}')" && ln -s deep_ep/deep_ep_cpp*.so
 # Avoid "ln -s" failure due to existing deep_ep symlink which breaks "cd -", hence split it out separately.
-cd - && cd ..
+cd -
 
 # (Optional) Confirm whether the import can be successfully
 python -c "import deep_ep; print(deep_ep.__path__)"
