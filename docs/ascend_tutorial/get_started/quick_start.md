@@ -47,7 +47,7 @@
 
 ### 方式一：Docker（推荐）
 
-我们提供了针对 A2 和 A3 硬件的 [Dockerfile](../../../docker/npu_docker/v0.2.2/dockerfile_build_guidance.md)，可快速构建完整训练环境。
+我们提供了针对 A2 和 A3 硬件的 [Dockerfile](../../../docker/npu_docker/v0.2.4/dockerfile_build_guidance.md)，可快速构建完整训练环境。
 
 #### 镜像构建
 

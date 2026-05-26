@@ -25,6 +25,9 @@ export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export HYDRA_FULL_ERROR=1
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 
+# Slime enabled by default
+export SLIME_ENABLE_PROFILING=False
+
 export RAY_EXPERIMENTAL_NOSET_ASCEND_RT_VISIBLE_DEVICES=1
 export RAY_DEBUG=1
 export RAY_DEDUP_LOGS=0
@@ -33,7 +36,7 @@ export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3,4,5,6,7
 export HCCL_HOST_SOCKET_PORT_RANGE=60000-60050
 export HCCL_NPU_SOCKET_PORT_RANGE=61000-61050
 
-source "/workspace/slime-ascend/models/qwen3-4B.sh"
+source "/home/slime-ascend_CI/slime-ascend/models/qwen3-4B.sh"
 #权重路径换成本地
 CKPT_ARGS=(
    --hf-checkpoint /home/slime-ascend_CI/slime-ascend/weights/qwen3-4b-sft
@@ -163,7 +166,7 @@ SPEC_ARGS=(
 export MASTER_ADDR=${MASTER_ADDR:-"127.0.0.1"}
 ray start --head --dashboard-host=0.0.0.0 --dashboard-port=8265 --disable-usage-stats
 
-export PYTHONPATH="/workspace/slime-ascend:/workspace/sglang/python:/workspace/Megatron-LM:$PYTHONPATH"
+export PYTHONPATH="/workspace/slime-ascend:/workspace/sglang/python:/workspace/Megatron-LM:/workspace/Megatron-Bridge/src:$PYTHONPATH"
 RUNTIME_ENV_JSON='{
   "env_vars": {
     "PYTHONPATH": "/workspace/slime-ascend:/workspace/Megatron-LM:/workspace/MindSpeed:/workspace/sglang/python:/workspace/Megatron-Bridge/src:/usr/local/Ascend/cann-8.5.0/python/site-packages:/usr/local/Ascend/cann-8.5.0/opp/built-in/op_impl/ai_core/tbe",
@@ -178,7 +181,7 @@ RUNTIME_ENV_JSON='{
   }
 }'
 LD_LIBRARY_PATH="/usr/local/Ascend/ascend-toolkit/latest/lib64:/usr/local/Ascend/driver/lib64/driver:/usr/local/python3.11.14/lib"
-cd /workspace/slime-ascend 
+cd /workspace/slime-ascend
 ray job submit --address="http://127.0.0.1:8265" \
    --runtime-env-json="${RUNTIME_ENV_JSON}" \
    -- python3 train.py \
